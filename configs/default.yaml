@@ -1,0 +1,161 @@
+initial_reserve_x: 1500.0
+initial_reserve_y: 1500.0
+fee_rate: 0.003
+initial_lp_owner: protocol
+users:
+  alice:
+    balance_x: 900.0
+    balance_y: 800.0
+    lp_shares: 0.0
+  bob:
+    balance_x: 700.0
+    balance_y: 900.0
+    lp_shares: 0.0
+  carol:
+    balance_x: 650.0
+    balance_y: 850.0
+    lp_shares: 0.0
+  dave:
+    balance_x: 1200.0
+    balance_y: 1200.0
+    lp_shares: 0.0
+  erin:
+    balance_x: 500.0
+    balance_y: 700.0
+    lp_shares: 0.0
+events:
+  # ── 多交易者基础场景：覆盖交易、做市、撤出和外部价格套利 ──
+  - timestamp: 1
+    event_type: swap
+    user_id: alice
+    direction: x_to_y
+    amount_in: 80.0
+
+  - timestamp: 2
+    event_type: add_liquidity
+    user_id: bob
+    amount_x: 150.0
+    amount_y: 150.0
+
+  - timestamp: 3
+    event_type: swap
+    user_id: carol
+    direction: y_to_x
+    amount_in: 60.0
+
+  - timestamp: 4
+    event_type: arbitrage
+    user_id: dave
+    market_price: 1.02
+    max_amount: 150.0
+
+  - timestamp: 5
+    event_type: add_liquidity
+    user_id: erin
+    amount_x: 90.0
+    amount_y: 90.0
+
+  - timestamp: 6
+    event_type: swap
+    user_id: alice
+    direction: x_to_y
+    amount_in: 120.0
+
+  - timestamp: 8
+    event_type: swap
+    user_id: bob
+    direction: y_to_x
+    amount_in: 70.0
+
+  - timestamp: 10
+    event_type: swap
+    user_id: carol
+    direction: x_to_y
+    amount_in: 90.0
+
+  - timestamp: 12
+    event_type: arbitrage
+    user_id: dave
+    market_price: 0.96
+    max_amount: 180.0
+
+  - timestamp: 14
+    event_type: swap
+    user_id: erin
+    direction: y_to_x
+    amount_in: 110.0
+
+  - timestamp: 16
+    event_type: remove_liquidity
+    user_id: bob
+    lp_share: 45.0
+
+  - timestamp: 18
+    event_type: swap
+    user_id: alice
+    direction: y_to_x
+    amount_in: 100.0
+
+  - timestamp: 20
+    event_type: add_liquidity
+    user_id: carol
+    amount_x: 80.0
+    amount_y: 80.0
+
+  - timestamp: 22
+    event_type: swap
+    user_id: dave
+    direction: x_to_y
+    amount_in: 160.0
+
+  - timestamp: 24
+    event_type: remove_liquidity
+    user_id: erin
+    lp_share: 30.0
+
+  - timestamp: 26
+    event_type: swap
+    user_id: bob
+    direction: x_to_y
+    amount_in: 130.0
+
+  - timestamp: 28
+    event_type: swap
+    user_id: carol
+    direction: y_to_x
+    amount_in: 140.0
+
+  - timestamp: 30
+    event_type: arbitrage
+    user_id: dave
+    market_price: 1.04
+    max_amount: 220.0
+
+  - timestamp: 32
+    event_type: add_liquidity
+    user_id: alice
+    amount_x: 70.0
+    amount_y: 70.0
+
+  - timestamp: 34
+    event_type: swap
+    user_id: erin
+    direction: x_to_y
+    amount_in: 75.0
+
+  - timestamp: 36
+    event_type: swap
+    user_id: bob
+    direction: y_to_x
+    amount_in: 120.0
+
+  - timestamp: 40
+    event_type: remove_liquidity
+    user_id: carol
+    lp_share: 25.0
+
+  - timestamp: 42
+    event_type: swap
+    user_id: alice
+    direction: x_to_y
+    amount_in: 60.0

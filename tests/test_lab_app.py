@@ -1,3 +1,5 @@
+import csv
+
 import pytest
 
 from src.api import create_app
@@ -50,6 +52,10 @@ def test_version_isolation_and_atomic_sweep(tmp_path):
     assert a.get(f"/api/runs/{run}/excel").data.startswith(b"PK")
     prices = a.post("/api/price-events", json={"csv": "timestamp,price_y_per_x\n0,1\n1,1.2"}).json
     assert prices["events"][0]["direction"] == "y_to_x"
+    oversized_field = "1" * (csv.field_size_limit() + 1)
+    malformed = a.post("/api/price-events", json={"csv": "timestamp,price_y_per_x\n0," + oversized_field})
+    assert malformed.status_code == 400
+    assert "CSV" in malformed.json["error"]
 
 def test_experiment_time_unit_is_explicit(tmp_path):
     app = create_app(tmp_path / "time.db")

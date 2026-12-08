@@ -47,7 +47,10 @@ def _parse_price_history(reader: csv.DictReader) -> list[PriceData]:
 
 def load_price_history_from_text(csv_text: str) -> list[PriceData]:
     """从 CSV 文本加载历史价格数据，供 Web 上传等内存输入复用。"""
-    return _parse_price_history(csv.DictReader(StringIO(csv_text)))
+    try:
+        return _parse_price_history(csv.DictReader(StringIO(csv_text)))
+    except csv.Error as error:
+        raise ValueError("无法读取 CSV，请检查字段格式和长度") from error
 
 
 def load_price_history_from_file(file_obj: TextIO) -> list[PriceData]:

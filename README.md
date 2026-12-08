@@ -1,71 +1,177 @@
 # AMM Studio
 
-AMM Studio 是一套独立的恒定乘积 AMM 仿真实验台。Vue 负责实验设计与结果展示，Flask 调用 Python 仿真引擎，PostgreSQL 保存账户、方案版本和运行快照。
+**简体中文** · [English](README.en.md)
 
-| 位置 | 职责 |
+AMM Studio 源自 [AMM Exchange Simulator](https://github.com/GXW5165/Amm-Exchange-Simulator.git)。原项目用离线模拟器研究双资产恒定乘积池；Studio 把同一套模型带到浏览器，让你保存方案、比较不同池深下同一笔兑换的成交价与滑点，并追踪交易者和流动性提供者（LP）的收益。
+
+**🌐 演示地址** · 网页访问、实验运行与结果保存均已验证。[amm.xwguan.dev](https://amm.xwguan.dev)
+
+## 一、项目、功能与结构
+
+### 🧪 在实验台里可以做什么
+
+| 工作区 | 可以做什么 |
 | --- | --- |
-| `frontend/` | Vue 工作台及构建配置 |
-| `src/api.py`、`src/store.py` | HTTP 入口、身份与事务管理、数据库表和连接池 |
-| `src/application/` | 场景配置与校验、初始 LP 分配、CSV 行情转换、实验执行与结果快照（experiment.py）、Excel 导出（excel.py） |
-| `src/domain/`、`src/amm/`、`src/simulator/`、`src/analytics/` | 领域对象、定价与流动性、事件执行、指标汇总 |
-| `configs/`、`data/` | 六个可运行的场景模板、行情样例及本地输出 |
-| `tests/`、`tools/` | 自动化测试、浏览器验收与数据库初始化工具 |
+| 🧩 实验设计 | 从六个模板起步，编辑储备、手续费、参与者余额和事件序列；也可导入历史价格 CSV 生成兑换订单。 |
+| 📚 方案库 | 保存当前输入为一个版本，从已有版本创建编辑副本，按指定版本重跑。每个账号只访问自己的方案和运行。 |
+| 🎛️ 批量参数实验 | 选择储备倍数、手续费率或订单倍数，给出 2–8 个值。整批成功才写入数据库，结果页可对照首尾两组。 |
+| 📈 结果分析 | 查看价格曲线、逐笔事件、手续费和参与者盈亏；导出 CSV、Excel，或用浏览器打印为 PDF。可从历史快照复用输入。 |
 
-打开 http://127.0.0.1:8765 使用实验台。关闭后，在开发目录双击「运行实验台.cmd」重新启动。服务使用当前 Windows 账号在本地保存的 DPAPI 凭据访问 PostgreSQL。
+六个内置场景覆盖多交易者市场、外部市场套利、三交易者标准实验、深池流动性轮换、低流动性压力测试和多交易者波动市场。模板和示例行情随仓库提供。[场景模板](configs/) · [行情 CSV](data/)
 
-## 完成一次对照实验
+### 🧭 一次实验经过哪些模块
 
-1. 注册网站账号。数据库角色 `amm_app` 供后端连接使用。
-2. 在「设计」选择多交易者市场，检查储备、手续费、参与者余额和事件序列。
-3. 保存方案版本。在「方案库」打开编辑副本，可保留原版并保存后续版本。
-4. 在「批量参数实验」选储备倍数，输入 1, 2 后运行。系统保存两次运行，展示首尾结果对照。任一组失败会回滚整批记录。
-5. 在「结果分析」查看价格、收益和事件，可下载 CSV、Excel 或将页面打印为 PDF。复用参数会把保存的输入快照带回设计页。
-6. 在「事件」导入历史价格 CSV 可生成回测交易。格式为 timestamp,price_y_per_x，按相邻价格变化生成兑换事件，最多 500 条价格。示例在 data/ 下。
+```mermaid
+flowchart TD
+    UI["浏览器 · Vue 工作台"] -->|提交实验| API["HTTP 入口 · Flask / Waitress"]
+    API --> APP["应用层 · 校验与编排"]
+    APP --> SIM["仿真与 AMM · 执行事件"]
+    SIM --> MET["分析层 · 汇总指标"]
+    MET -->|返回逐笔结果| API
+    API -->|保存运行快照| STORE["数据层 · SQLAlchemy"]
+    STORE --> DB[("PostgreSQL")]
+```
 
-## 本机开发
+| 目录或入口 | 职责 |
+| --- | --- |
+| [frontend/src/](frontend/src/) | Vue 工作台、设计与分析组件、图表和登录交互。Vite 构建的页面由 Flask 与 API 同源提供。 |
+| [src/api.py](src/api.py) · [src/store.py](src/store.py) | 请求、会话、所有权检查和事务；通过 SQLAlchemy 连接 PostgreSQL。 |
+| [src/application/](src/application/) | 读取场景、校验输入、分配初始 LP、转换行情、执行实验、生成快照及 Excel。 |
+| [src/domain/](src/domain/) · [src/amm/](src/amm/) | 池、用户、定价、双向兑换、增减流动性与套利执行。 |
+| [src/simulator/](src/simulator/) · [src/analytics/](src/analytics/) | 按事件顺序推进池状态，从逐笔记录计算滑点、池深、LP 收益和无常损失等指标。 |
+| [tests/](tests/) · [tools/](tools/) | 模型和 API 回归测试、数据库初始化与连通检查、Chrome 端到端验收。 |
 
-环境为 Python 3.12、Node 24、Vue 3、Flask、PostgreSQL 18。业务数据存放在数据库 amm_lab，默认地址 127.0.0.1:5432。users 和 sessions 管理身份，plans 保存不可变版本及来源，runs 保存输入与结果快照。首次访问业务 API 时使用 SQLAlchemy 创建缺少的表。
+### 🗂️ 方案与运行如何关联
 
-在开发目录首次配置时创建 Python 3.12 虚拟环境（已有 .venv 可跳过第一行），再安装开发依赖、构建并测试。部署运行依赖单独列在 requirements.txt。
+```mermaid
+flowchart TD
+    EDIT["编辑实验输入"] -->|保存版本| PLAN["保存方案版本"]
+    EDIT --> RUN["执行实验"]
+    PLAN -->|按版本运行| RUN
+    RUN --> VIEW["查看运行快照"]
+    VIEW -->|复用输入| EDIT
+```
+
+数据库中，`plans` 保存输入及父版本，`runs` 保存执行时的输入、模型版本和结果快照。重新打开历史运行可以查看当时的结果；要比较不同模型版本，可复用同一输入重新运行。
+
+### 📊 如何读懂结果
+
+- **兑换与手续费。** 对储备为 X、Y 的池，输入 q 个 X，设 γ = 1 − 手续费率，则输出 Y 的数量为 `Y × γq / (X + γq)`。手续费留在池内。固定订单下增加池深，通常会让成交均价更接近交易前的池价。
+- **流动性与盈亏。** 初始 LP 份额为 `√(X × Y)`，后续按储备比例增减流动性。滑点包含手续费，参与者总盈亏按期末池价折算，无常损失采用初末池价的理论基准。
+- **套利与时间。** 套利模型 v2 使用固定外部报价求毛利最优交易量，再应用单笔上限。事件默认按序号计时；年化指标需要明确的时间单位、有效时长和符合条件的持仓。外部订单簿、链上费用及网络延迟均在此模型之外。
+
+## 二、使用、部署与维护
+
+### 在网页上完成第一次实验
+
+1. 打开演示地址或自行部署的站点，注册网站账号。在「实验设计」选择「多交易者市场」，保留默认交易序列。
+2. 保存方案版本，打开「批量参数实验」，选择储备倍数，输入 `1, 2` 并运行。除了池深，两组实验的输入条件相同。
+3. 在「结果分析」对比同一笔交易的输出量和滑点，再下载 Excel 或 CSV。刷新页面后，可从方案库和运行历史找回记录。
+4. 要试行情回测，可在「事件」导入含 `timestamp,price_y_per_x` 两列的 CSV（2–500 条价格记录）。相邻报价变动达到设定阈值时生成兑换订单，替换当前事件序列。[可直接导入的示例](data/volatile_market.csv)
+
+### 准备源码、数据库和前端
+
+```sh
+git clone https://github.com/GXW5165/Amm-Studio.git
+cd Amm-Studio
+```
+
+使用已验证的 Python 3.12（Ubuntu 22.04 部署也用过 Python 3.10）、PostgreSQL 和 Node.js 24.12+ 的 24.x 版本。Node.js 用于开发与构建；发布包带有构建产物时，运行服务器只需 Python 和数据库。
+
+**数据库。** 在项目根目录执行下列命令，用管理员身份连接数据库；Ubuntu 使用系统账号认证时可运行 `sudo -u postgres psql -d postgres < tools/setup_postgres.sql`。脚本在首次创建应用角色时提示设置密码，并创建由 `amm_app` 拥有的 `amm_lab`。已有角色和库会复用，应确保应用角色有建表和读写权限。网站用户通过网页自行注册。
+
+```sh
+psql -U postgres -d postgres -f tools/setup_postgres.sql
+```
+
+**前端。** 在项目根目录构建，Windows PowerShell 可将 `npm` 写为 `npm.cmd`。构建完成后应有 `frontend/dist/index.html`。
+
+```sh
+npm --prefix frontend ci
+npm --prefix frontend run build
+```
+
+### Windows 开发与启动
+
+首次使用时在 PowerShell 建立 Python 环境，并把数据库密码保存到当前 Windows 用户的凭据文件。
 
 ```powershell
 py -3.12 -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements-dev.txt
-npm.cmd --prefix frontend ci
-npm.cmd --prefix frontend run build
-.\.venv\Scripts\python.exe -m pytest -q
+$dir = Join-Path $env:LOCALAPPDATA 'AmmLab'
+New-Item -ItemType Directory -Force -Path $dir | Out-Null
+Get-Credential -UserName amm_app -Message 'PostgreSQL password' |
+    Export-Clixml -LiteralPath (Join-Path $dir 'amm_app.xml')
+.\运行实验台.cmd
 ```
 
-当前回归套件包含 83 项测试，覆盖六个场景模板、仿真内核、指标计算与 Web API。
+在浏览器打开 <http://127.0.0.1:8765/>，按 Ctrl+C 停止服务。此后可双击启动器。修改 Vue 时另开终端运行 `npm.cmd --prefix frontend run dev`；开发站点默认使用 5173 端口，API 代理至 8765。
 
-双击启动脚本后，Flask 和 Waitress 在 8765 同时提供 Vue 构建产物和 JSON API。修改 Vue 时另开终端执行 `npm.cmd --prefix frontend run dev`，开发地址为 http://127.0.0.1:5173 ，/api 代理到 8765。
+### Linux 云服务器与 HTTPS
 
-重建数据库环境时，使用 PostgreSQL 的 SQL Shell 以管理员账号执行 tools/setup_postgres.sql，然后通过项目解释器运行 tools/check_postgres.py 检查账号和数据库。启动服务支持通过 AMM_DATABASE_URL 指定 SQLAlchemy 的 postgresql+psycopg 连接地址，或用 PGPASSWORD 配合默认本地连接。当前 Windows 配置使用 %LOCALAPPDATA%\AmmLab\amm_app.xml。请使用 PostgreSQL 自带的 pg_dump/pg_restore 备份、恢复业务数据。
+以下为单台 Ubuntu 主机的部署示例。将 `src/`、`configs/`、`requirements.txt` 和构建后的 `frontend/dist/` 放在 `/opt/amm-studio/` 下，保持目录结构。先完成数据库初始化，在服务器上创建虚拟环境并安装运行依赖。
 
-## 模型与指标口径
+```sh
+cd /opt/amm-studio
+python3 -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt
+```
 
-- 兑换按恒定乘积计算。对输入量 q，先求有效输入 γq，其中 γ 为 1 减手续费率。输出量为对侧储备乘以 γq / (输入侧储备 + γq)。手续费进入池内，含手续费的兑换后储备乘积通常增加。
-- 初始 LP 份额按 sqrt(X × Y) 铸造。已有池子按储备比例接收实际用量，退出按持有份额比例赎回。流动性变化会改变储备乘积，因此跨全部事件观察乘积时要结合事件类型。
-- 设池内现货价 p、外部价 m。费后无套利区间为 γp ≤ m ≤ p/γ。模型版本 2 按固定外部价格求毛利最大化的输入，再应用单笔上限。逐笔套利毛利以 Y 计，外部市场按给定报价折算。模型假设外部价格固定，省略外部成交成本、网络费用和延迟。
-- 网页事件时间默认按事件序号处理。输入实际时间时需明确选择小时、天或秒。年化仅在可识别时长、仓位没有注资或撤资且数值可表示时计算。
-- 行情 CSV 根据相邻价格的变动方向和幅度生成兑换订单。阈值和单笔限额可调。这个流程用于观察市场冲击假设下的池价和滑点，未模拟外部订单簿、真实成交或策略资金约束之外的市场摩擦。
-- 滑点为成交均价相对成交前现货价的偏离，含手续费。手续费统一按事件时的池价折算为 Y，参与者总盈亏按期末池价计。无常损失为池初末价的理论基准，参与者手续费估计已体现在池内资产价值中。期末 2% 滑点容量按 X、Y 两个方向分别报告。
-- 历史运行按当时版本保留。跨版本比较前可以复用旧输入并在当前版本重新运行。
+**① 后台服务。** 创建无登录权限的系统用户 `amm-studio`，赋予其读取发布目录和执行解释器的权限。在仅 root 可读的 `/etc/amm-studio.env`（权限 600）中设置 `PGPASSWORD` 为应用角色密码，并设置 `AMM_HTTPS=1`。将下列内容保存为 `/etc/systemd/system/amm-studio.service`。
 
-## 服务部署与运行检查
+```ini
+[Unit]
+Description=AMM Studio
+After=network.target postgresql.service
+Wants=postgresql.service
 
-先安装依赖并构建前端，再运行 `start-lab.ps1`。脚本从当前进程环境读取配置；`.env.example` 是配置示例，脚本不会自动加载它。可在部署服务的环境中设置，或在启动前使用 PowerShell 的 `$env:AMM_PORT = '8766'` 形式设置。
+[Service]
+User=amm-studio
+WorkingDirectory=/opt/amm-studio
+EnvironmentFile=/etc/amm-studio.env
+ExecStart=/opt/amm-studio/.venv/bin/python -m waitress --host=127.0.0.1 --port=8765 --threads=4 --call src.api:create_app
+Restart=on-failure
 
-| 变量 | 默认值 | 用途 |
-| --- | --- | --- |
-| AMM_DATABASE_URL | 空 | SQLAlchemy 连接地址，PostgreSQL 使用 postgresql+psycopg 驱动。留空时使用本机 amm_lab；脚本优先使用现有 PGPASSWORD，其次读取当前 Windows 用户的 DPAPI 凭据。 |
-| AMM_HOST | 127.0.0.1 | Waitress 监听地址。反向代理与应用在同机时可保留默认值。 |
-| AMM_PORT | 8765 | Waitress 监听端口。 |
-| AMM_THREADS | 4 | Waitress 工作线程数。每个进程使用独立数据库连接池，调整并发时须计入 PostgreSQL 连接预算。 |
-| AMM_HTTPS | 0 | 反向代理提供 HTTPS 时设为 1，使会话 Cookie 带 Secure 属性；浏览器应通过 HTTPS 访问代理。 |
+[Install]
+WantedBy=multi-user.target
+```
 
-反向代理将页面、静态资源及 API 转发至 Waitress。应用只使用可信的连接对端地址进行 IP 限流；普通代理配置下，多名用户可能共享代理 IP 的配额。认证窗口为 60 秒，每个账户最多 8 次、每个对端 IP 最多 30 次有效格式的登录或注册尝试，超限响应带 Retry-After。限流状态由单个进程的线程共享，重启会清空。多实例部署需要在可信入口配置共享限流。
+```sh
+sudo systemctl daemon-reload
+sudo systemctl enable --now amm-studio
+curl -fsS http://127.0.0.1:8765/api/health
+```
 
-服务可以在数据库暂时离线时启动。首次访问业务 API 时检查表结构；建表失败后，下次业务请求会重试。启动后可请求 `GET /api/health`：执行 SELECT 1 成功返回 200 和 `{"status":"ok","database":"ok"}`，连接或查询失败返回 503 和 `{"status":"degraded","database":"error"}`。此检查仅表示服务和数据库连通。PostgreSQL 每进程常驻池上限 5，额外连接上限 5，获取连接最多等待 10 秒，连接使用 1800 秒后在下次取用时回收。运行日志包含请求方法、路由模板、状态、耗时及服务端异常的堆栈位置。
+**② 域名与入口。** 为自己的子域名创建指向服务器公网 IPv4 的 DNS A 记录，放行公网 TCP 80/443。Waitress 与同机 PostgreSQL 保持内部访问。安装并启动 Caddy 后，把下面的站点块加入 `/etc/caddy/Caddyfile`，将示例域名换成自己的域名。Caddy 负责证书与 HTTPS，页面和 API 共用入口。
 
-上线前请在目标环境验证 HTTPS 会话、本机凭据的服务账户权限、数据库备份恢复与实际并发量。依赖或模型升级前保留历史输入和结果快照。跨目录运行 UI 检查可调用 `tools/check_studio_ui.py`，其 Playwright 环境需可启动 Chrome；用 AMM_QA_URL 指向测试服务，脚本会创建账号和实验数据。AMM_QA_OUTPUT 可覆盖截图目录。
+```caddyfile
+amm.example.com {
+    reverse_proxy 127.0.0.1:8765
+}
+```
+
+```sh
+sudo caddy validate --config /etc/caddy/Caddyfile && sudo systemctl reload caddy
+curl -fsS https://amm.example.com/api/health
+```
+
+### 配置、验收与维护
+
+[配置示例](.env.example)列出常用变量。应用读取进程环境，部署时通过服务管理器注入。
+
+| 变量 | 作用 |
+| --- | --- |
+| `AMM_DATABASE_URL` | 自定义 SQLAlchemy 连接地址，驱动为 `postgresql+psycopg`。默认连接本机 `amm_lab`。 |
+| `PGPASSWORD`、`PGPORT` | 默认连接使用 `amm_app`、端口 5432。Windows 启动器也可读取上述 DPAPI 凭据。 |
+| `AMM_HOST`、`AMM_PORT`、`AMM_THREADS` | Windows 启动器默认取 `127.0.0.1`、`8765`、`4`。直接运行 Waitress 时用命令行指定。 |
+| `AMM_HTTPS` | HTTPS 部署设为 `1`，使会话 Cookie 带 Secure 属性。 |
+
+| 验收项 | 成功的表现 |
+| --- | --- |
+| 服务与数据库 | `GET /api/health` 返回 HTTP 200，`status`、`database` 均为 `ok`。503 时核对数据库服务、凭据和端口。 |
+| 静态页面与业务数据 | 首页加载，`GET /api/scenes` 返回六个模板。用测试账号保存方案、运行并导出，重新登录后可查到记录。 |
+| 自动化测试 | 在项目虚拟环境执行 `python -m pytest -q`；API 测试使用临时 SQLite。安装开发依赖和 Chrome 后，可设置 `AMM_QA_URL` 指向独立测试服务，执行 `python tools/check_studio_ui.py`，覆盖注册、版本、导出和手机宽度布局。该脚本会写入测试数据。 |
+
+- **服务管理** · 用 `sudo systemctl status amm-studio` 查看状态，`sudo journalctl -u amm-studio -n 100` 查看日志。更新发布包后重启服务，再验证 HTTPS 首页及健康接口。
+- **备份与升级** · 用 `pg_dump -Fc` 备份 PostgreSQL，使用 `pg_restore` 在独立空库中演练恢复，再核对历史运行。应用首次处理业务请求时创建缺少的表；已有表的结构变更需另行迁移。升级时保留配套的前后端版本。
+- **容量与限流** · 单进程内按账号和连接对端限制认证尝试，反向代理后的用户可能共享 IP 配额。扩大开放范围前，应按实际并发验证线程数、数据库连接预算和历史快照的磁盘增长。

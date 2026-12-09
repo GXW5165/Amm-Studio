@@ -84,12 +84,14 @@ Use Python 3.12 (the Ubuntu 22.04 deployment also ran on Python 3.10), PostgreSQ
 psql -U postgres -d postgres -f tools/setup_postgres.sql
 ```
 
-**Frontend.** The repository excludes `frontend/dist/`. Run `npm --prefix frontend run build` before deployment.  Build from the project root. In Windows PowerShell, use `npm.cmd` if needed. The build produces `frontend/dist/index.html`.
+**Frontend.** The repository excludes `frontend/dist/`. Run `npm --prefix frontend run build` before deployment. Build from the project root. In Windows PowerShell, use `npm.cmd` if needed. The build produces `frontend/dist/index.html`.
 
 ```sh
 npm --prefix frontend ci
 npm --prefix frontend run build
 ```
+
+**Participant PnL.** `total_pnl_in_y` compares combined wallet and LP values at the final price. The residual `position_pnl_in_y` includes deposits and withdrawals after accounting for fees and signed impermanent loss. In v3, `il_loss_in_y` is a negative contribution measured against holding the initial LP tokens’ underlying assets at the final price. It does not track individual deposits and withdrawals. Stored v2 snapshots used both sign conventions. Rerun their original plans to compare this field across versions.
 
 ### Windows development
 
@@ -165,7 +167,7 @@ The application reads its process environment. Use your service manager to suppl
 | --- | --- |
 | `AMM_DATABASE_URL` | Custom SQLAlchemy URL using `postgresql+psycopg`. Defaults to the local `amm_lab` database. |
 | `PGPASSWORD`, `PGPORT` | Password and port for the default connection as `amm_app` (port 5432). The Windows launcher can also read the DPAPI credential above. |
-| `AMM_HOST`, `AMM_PORT`, `AMM_THREADS` | Windows launcher defaults are `127.0.0.1`, `8765`, and `4`. Pass these as CLI options when invoking Waitress directly. |
+| `AMM_HOST`, `AMM_PORT`, `AMM_THREADS` | The Windows and Linux/macOS launchers default to `127.0.0.1`, `8765`, and `4`. Pass these as CLI options when invoking Waitress directly. |
 | `AMM_TRUST_PROXY` | Off by default. Set to `1` for the launcher to accept the client IP from one proxy at 127.0.0.1. |
 | `AMM_HTTPS` | Set to `1` on an HTTPS deployment to mark the session cookie Secure. |
 

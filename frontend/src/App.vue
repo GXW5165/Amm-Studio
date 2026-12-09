@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { type Ref, ref, watch, nextTick, onMounted, onBeforeUnmount } from "vue";
-import { api, PAGE_SIZE, splitPage, type Scene, type Spec, type Entry, type Run, type Plan } from "./lab";
+import { api, PAGE_SIZE, splitPage, refreshPageRange, type Scene, type Spec, type Entry, type Run, type Plan } from "./lab";
 import { useNotice } from "./composables/useNotice";
 import { useAuth } from "./composables/useAuth";
 import AuthDialog from "./components/AuthDialog.vue";
@@ -56,9 +56,11 @@ const morePlans = ref(false), moreRuns = ref(false);
 async function loadPage<T extends { id: number }>(
   path: string, rows: Ref<T[]>, more: Ref<boolean>, append = false,
 ) {
-  const cursor = append ? rows.value.at(-1)?.id : undefined;
-  const page = await api<T[]>(path + "?limit=" + (PAGE_SIZE + 1) + (cursor ? "&before_id=" + cursor : ""));
-  const next = splitPage(page);
+  const fetchPage = (cursor?: number) =>
+    api<T[]>(path + "?limit=" + (PAGE_SIZE + 1) + (cursor ? "&before_id=" + cursor : ""));
+  const next = append
+    ? splitPage(await fetchPage(rows.value.at(-1)?.id))
+    : await refreshPageRange(fetchPage, rows.value);
   rows.value = append ? [...rows.value, ...next.rows] : next.rows;
   more.value = next.more;
 }

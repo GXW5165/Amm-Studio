@@ -84,12 +84,14 @@ cd Amm-Studio
 psql -U postgres -d postgres -f tools/setup_postgres.sql
 ```
 
-**前端。** 仓库不包含 `frontend/dist/`，部署前必须执行 `npm --prefix frontend run build`。  在项目根目录构建，Windows PowerShell 可将 `npm` 写为 `npm.cmd`。构建完成后应有 `frontend/dist/index.html`。
+**前端。** 仓库不包含 `frontend/dist/`，部署前必须执行 `npm --prefix frontend run build`。在项目根目录构建，Windows PowerShell 可将 `npm` 写为 `npm.cmd`。构建完成后应有 `frontend/dist/index.html`。
 
 ```sh
 npm --prefix frontend ci
 npm --prefix frontend run build
 ```
+
+**参与者盈亏口径。** `total_pnl_in_y` 用期末价格比较钱包与 LP 仓位的合计价值。`position_pnl_in_y` 是 LP 仓位变动扣除手续费和带符号无常损失后的余额，含增减仓本金。模型 v3 的 `il_loss_in_y` 用负数表示损失，以初始 LP 对应两种代币在期末的持币价值为基准；中途增减仓未逐笔计算无常损失。历史 v2 快照曾采用过两种符号口径，跨版本对比该字段时请复用原方案重跑。
 
 ### Windows 开发与启动
 
@@ -119,7 +121,7 @@ python3 -m venv .venv
 .venv/bin/python -m pip install -r requirements.txt
 ```
 
-**① 后台服务。** 创建无登录权限的系统用户 `amm-studio`，赋予其读取发布目录和执行解释器的权限。在仅 root 可读的 `/etc/amm-studio.env`（权限 600）中设置 `PGPASSWORD` 为应用角色密码，并设置 `AMM_HTTPS=1`。 使用同机 Caddy 时，在此文件中另起一行写入 `AMM_TRUST_PROXY=1`。直连部署保持默认关闭。将下列内容保存为 `/etc/systemd/system/amm-studio.service`。
+**① 后台服务。** 创建无登录权限的系统用户 `amm-studio`，赋予其读取发布目录和执行解释器的权限。在仅 root 可读的 `/etc/amm-studio.env`（权限 600）中设置 `PGPASSWORD` 为应用角色密码，并设置 `AMM_HTTPS=1`。使用同机 Caddy 时，在此文件中另起一行写入 `AMM_TRUST_PROXY=1`。直连部署保持默认关闭。将下列内容保存为 `/etc/systemd/system/amm-studio.service`。
 
 ```ini
 [Unit]
@@ -165,7 +167,7 @@ curl -fsS https://amm.example.com/api/health
 | --- | --- |
 | `AMM_DATABASE_URL` | 自定义 SQLAlchemy 连接地址，驱动为 `postgresql+psycopg`。默认连接本机 `amm_lab`。 |
 | `PGPASSWORD`、`PGPORT` | 默认连接使用 `amm_app`、端口 5432。Windows 启动器也可读取上述 DPAPI 凭据。 |
-| `AMM_HOST`、`AMM_PORT`、`AMM_THREADS` | Windows 启动器默认取 `127.0.0.1`、`8765`、`4`。直接运行 Waitress 时用命令行指定。 |
+| `AMM_HOST`、`AMM_PORT`、`AMM_THREADS` | Windows 和 Linux/macOS 启动脚本均默认取 `127.0.0.1`、`8765`、`4`。直接运行 Waitress 时用命令行指定。 |
 | `AMM_TRUST_PROXY` | 默认关闭。设为 `1` 后，启动脚本接受来自 127.0.0.1 的一层代理传递的客户端 IP。 |
 | `AMM_HTTPS` | HTTPS 部署设为 `1`，使会话 Cookie 带 Secure 属性。 |
 

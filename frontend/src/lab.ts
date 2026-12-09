@@ -83,3 +83,22 @@ export const PAGE_SIZE = 50;
 export function splitPage<T>(page: T[]) {
   return { rows: page.slice(0, PAGE_SIZE), more: page.length > PAGE_SIZE };
 }
+
+export async function refreshPageRange<T extends { id: number }>(
+  fetchPage: (before?: number) => Promise<T[]>, previous: T[],
+) {
+  // 展开过列表时，保留直到上次最末记录的范围，即使顶部插入了多条新记录。
+  const oldest = previous.length > PAGE_SIZE ? previous.at(-1)?.id : undefined;
+  const rows: T[] = [];
+  let cursor: number | undefined;
+  while (true) {
+    const page = await fetchPage(cursor);
+    const next = splitPage(page);
+    const visible = oldest === undefined ? next.rows : next.rows.filter(row => row.id >= oldest);
+    rows.push(...visible);
+    if (oldest === undefined || !next.more || page[PAGE_SIZE]!.id < oldest) {
+      return { rows, more: next.more || visible.length < next.rows.length };
+    }
+    cursor = next.rows.at(-1)!.id;
+  }
+}

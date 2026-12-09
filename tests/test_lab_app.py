@@ -72,7 +72,7 @@ def test_experiment_time_unit_is_explicit(tmp_path):
     assert seconds["summary"]["time_span_days"] == pytest.approx((max(timestamps)-min(timestamps))/86400)
     assert hours["summary"]["time_span_days"] == pytest.approx(seconds["summary"]["time_span_days"] * 3600)
     assert steps["records"] == hours["records"]
-    assert steps["model_version"] == 2
+    assert steps["model_version"] == 3
     assert client.post("/api/price-events", json={"csv":"timestamp,price_y_per_x\n0,1\n1,nan"}).status_code == 400
 
 
@@ -256,3 +256,20 @@ def test_list_pagination(tmp_path, kind):
     assert client.get(url + "?before_id=1").json == []
     for query in ("limit=no", "limit=0", "before_id=-1", "before_id=bad"):
         assert client.get(url + "?" + query).status_code == 400
+
+
+@pytest.mark.parametrize("signed_loss", [5.0, -5.0])
+def test_existing_v2_snapshot_keeps_original_loss(tmp_path, signed_loss):
+    import json
+    from sqlalchemy import insert, select
+    from src.store import runs, users
+
+    app = create_app(tmp_path / "history.db")
+    client = app.test_client()
+    assert client.post("/api/auth/register", json={"name": "holder", "password": "test-password"}).status_code == 200
+    snapshot = {"model_version": 2, "summary": {"user_pnl": {"maker": {"il_loss_in_y": signed_loss}}}}
+    with app.extensions["amm_engine"].begin() as db:
+        owner = db.execute(select(users.c.id)).scalar_one()
+        run_id = db.execute(insert(runs).values(owner=owner, created="today", name="旧快照",
+                                                result=json.dumps(snapshot))).inserted_primary_key[0]
+    assert client.get(f"/api/runs/{run_id}").json == snapshot

@@ -15,7 +15,7 @@ class LpMetrics:
     """单用户 LP 做市综合指标。
 
     所有金额统一折算为 Token Y 计价。手续费为 LP 按份额比例获得的 swap 手续费；
-    无常损失为按最终价格计算的百分比损失乘以用户 LP 仓位价值。
+    无常损失是初始 LP 仓位持有至期末的理论基准，不跟踪中途增减仓的成本。
 
     fee_vs_il_net_in_y 为正表示手续费收入覆盖了无常损失，为负表示做市净亏损。
     """
@@ -190,7 +190,9 @@ def compute_lp_metrics(
         # 用户 LP 仓位的无常损失金额
         il_amount: float | None = None
         if il_pct is not None:
-            il_amount = impermanent_loss_amount_in_y(init_lp_val, il_pct)
+            # 损失率的分母是原始两种代币在期末的持币价值。
+            hold_value = lp_position_value_in_y(initial_pool, init_user, price_y_per_x)
+            il_amount = impermanent_loss_amount_in_y(hold_value, il_pct)
 
         # 手续费净收益 vs 无常损失
         fee_vs_il: float | None = None

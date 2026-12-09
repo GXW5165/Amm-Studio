@@ -131,7 +131,7 @@ function csv() {
           {{ other.spec.fee_pct }}%
         </p>
         <p v-if="other && (active.model_version ?? 1) !== (other.model_version ?? 1)" class="notice">
-          两次运行使用不同版本的套利模型。要比较参数影响，请复用历史参数后重新运行。
+          两次运行的模型版本不同，指标计算口径可能有差异。要比较参数影响，请复用历史参数后重新运行。
         </p>
         <div class="stats">
           <div v-for="[k, label] in metrics" :key="k">
@@ -166,6 +166,7 @@ function csv() {
       </article>
       <article>
         <h2>参与者收益</h2>
+        <p>总盈亏按期末池价比较钱包与 LP 仓位的合计价值。增减流动性会在两者间转移本金。</p>
         <div class="scroll">
           <table>
             <thead>

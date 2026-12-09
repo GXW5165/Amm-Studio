@@ -1,3 +1,4 @@
+from copy import deepcopy
 from pathlib import Path
 
 import pytest
@@ -9,6 +10,8 @@ from src.analytics.record import EventRecord
 from src.analytics.slippage import calculate_slippage_pct
 from src.domain.pool import Pool
 from src.domain.user import User
+from src.simulator.engine import SimulatorEngine
+from src.simulator.event import Event, EventType
 
 
 def test_calculate_slippage_pct_returns_expected_value() -> None:
@@ -140,7 +143,6 @@ def test_summarize_user_pnl_falls_back_when_initial_price_is_undefined() -> None
 def test_lp_signed_components_reconcile_after_liquidity_rotation():
     from src.application.config import load_config
     from src.application.initialization import assign_initial_lp_owner
-    from src.simulator.engine import SimulatorEngine
 
     cfg = load_config(Path(__file__).resolve().parents[1] / "configs/liquidity_rotation_deep_pool.yaml")
     pool = Pool(cfg.initial_reserve_x, cfg.initial_reserve_y, cfg.fee_rate)
@@ -157,3 +159,36 @@ def test_lp_signed_components_reconcile_after_liquidity_rotation():
         expected = claim(result.pool, result.users[uid]) - claim(result.initial_pool, result.initial_users[uid])
         assert row.position_pnl_in_y + row.fee_net_income_in_y + row.il_loss_in_y == pytest.approx(
             expected, abs=1e-9, rel=0)
+
+
+def test_initial_lp_loss_against_holding_tokens():
+
+    pool = Pool(100, 100, fee_rate=0, total_lp_shares=100)
+    users = {"maker": User("maker", lp_shares=100), "trader": User("trader", balance_y=100)}
+    result = SimulatorEngine(pool, users).run([
+        Event(1, 1, EventType.SWAP, "trader", {"direction": "y_to_x", "amount_in": 100}),
+    ])
+    # 池从 (100, 100) 变为 (50, 200)。期末价格为 4，持币价值 500，池内价值 400。
+    maker = result.summary.user_pnl["maker"]
+    assert maker.il_loss_in_y == pytest.approx(-100)
+    assert maker.total_pnl_in_y == pytest.approx(-100)
+    assert maker.fee_net_income_in_y == 0
+
+
+def test_lp_principal_and_event_fee_are_distinct():
+
+    pool = Pool(100, 400, fee_rate=0.01, total_lp_shares=200)
+    users = {"maker": User("maker", lp_shares=200), "new": User("new", balance_x=100, balance_y=400),
+             "trader": User("trader", balance_x=10)}
+    events = [
+        Event(1, 1, EventType.ADD_LIQUIDITY, "new", {"amount_x": 100, "amount_y": 400}),
+        Event(2, 2, EventType.REMOVE_LIQUIDITY, "new", {"lp_share": 100}),
+        Event(3, 3, EventType.SWAP, "trader", {"direction": "x_to_y", "amount_in": 10}),
+    ]
+    before = SimulatorEngine(deepcopy(pool), deepcopy(users)).run(events[:2]).summary.user_pnl["new"]
+    assert before.position_pnl_in_y == pytest.approx(400)
+    assert before.total_pnl_in_y == pytest.approx(0)
+    rows = SimulatorEngine(pool, users).run(events).summary.user_pnl
+    # 10 X × 1% × 4 Y/X = 0.4 Y；兑换时两人各持有 200 和 100 份。
+    assert rows["maker"].fee_net_income_in_y == pytest.approx(0.4 * 2 / 3)
+    assert rows["new"].fee_net_income_in_y == pytest.approx(0.4 / 3)

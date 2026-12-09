@@ -69,3 +69,17 @@ export const labels: Record<string, string> = {
 export const timeUnits: Record<TimeUnit, string> = {
   step: "事件序号", hours: "小时", days: "天", seconds: "秒",
 };
+
+export function parseSweepValues(input: string): number[] {
+  const entries = input.split(/[,，]/).map(value => value.trim());
+  if (entries.some(value => !value || !Number.isFinite(Number(value)))) {
+    throw Error("每个取值都须为数字，请检查逗号之间的内容。");
+  }
+  return entries.map(Number);
+}
+
+// 多取一条判断是否还有下一页；下一页游标取最后一条已展示记录的 id。
+export const PAGE_SIZE = 50;
+export function splitPage<T>(page: T[]) {
+  return { rows: page.slice(0, PAGE_SIZE), more: page.length > PAGE_SIZE };
+}

@@ -84,7 +84,7 @@ Use Python 3.12 (the Ubuntu 22.04 deployment also ran on Python 3.10), PostgreSQ
 psql -U postgres -d postgres -f tools/setup_postgres.sql
 ```
 
-**Frontend.** Build from the project root. In Windows PowerShell, use `npm.cmd` if needed. The build produces `frontend/dist/index.html`.
+**Frontend.** The repository excludes `frontend/dist/`. Run `npm --prefix frontend run build` before deployment.  Build from the project root. In Windows PowerShell, use `npm.cmd` if needed. The build produces `frontend/dist/index.html`.
 
 ```sh
 npm --prefix frontend ci
@@ -107,9 +107,11 @@ Get-Credential -UserName amm_app -Message 'PostgreSQL password' |
 
 Open <http://127.0.0.1:8765/>. Press Ctrl+C in the terminal to stop, or double-click the launcher to start it again. For Vue development, run `npm.cmd --prefix frontend run dev` in a second terminal. Vite serves port 5173 and proxies the API to port 8765.
 
+On Linux/macOS, set `PGPASSWORD` or `AMM_DATABASE_URL` and run `sh start-lab.sh`.
+
 ### Linux server and HTTPS
 
-This example uses a single Ubuntu host. Place `src/`, `configs/`, `requirements.txt`, and the built `frontend/dist/` under `/opt/amm-studio/`, preserving their layout. Initialize PostgreSQL as above, then create a virtual environment on the server and install the runtime dependencies.
+This example uses a single Ubuntu host. Place `start-lab.sh`, `src/`, `configs/`, `requirements.txt`, and the built `frontend/dist/` under `/opt/amm-studio/`, preserving their layout. Initialize PostgreSQL as above, then create a virtual environment on the server and install the runtime dependencies.
 
 ```sh
 cd /opt/amm-studio
@@ -117,7 +119,7 @@ python3 -m venv .venv
 .venv/bin/python -m pip install -r requirements.txt
 ```
 
-**① Background service.** Create a non-login system user named `amm-studio` with read and execute access to the release and interpreter. Set `PGPASSWORD` to the application role password and `AMM_HTTPS=1` in a root-owned, mode-600 `/etc/amm-studio.env`. Save this unit as `/etc/systemd/system/amm-studio.service`.
+**① Background service.** Create a non-login system user named `amm-studio` with read and execute access to the release and interpreter. Set `PGPASSWORD` to the application role password and `AMM_HTTPS=1` in a root-owned, mode-600 `/etc/amm-studio.env`. With local Caddy, add `AMM_TRUST_PROXY=1` on its own line in this file. Leave it disabled for direct connections. Save this unit as `/etc/systemd/system/amm-studio.service`.
 
 ```ini
 [Unit]
@@ -129,7 +131,7 @@ Wants=postgresql.service
 User=amm-studio
 WorkingDirectory=/opt/amm-studio
 EnvironmentFile=/etc/amm-studio.env
-ExecStart=/opt/amm-studio/.venv/bin/python -m waitress --host=127.0.0.1 --port=8765 --threads=4 --call src.api:create_app
+ExecStart=/bin/sh /opt/amm-studio/start-lab.sh
 Restart=on-failure
 
 [Install]
@@ -164,14 +166,15 @@ The application reads its process environment. Use your service manager to suppl
 | `AMM_DATABASE_URL` | Custom SQLAlchemy URL using `postgresql+psycopg`. Defaults to the local `amm_lab` database. |
 | `PGPASSWORD`, `PGPORT` | Password and port for the default connection as `amm_app` (port 5432). The Windows launcher can also read the DPAPI credential above. |
 | `AMM_HOST`, `AMM_PORT`, `AMM_THREADS` | Windows launcher defaults are `127.0.0.1`, `8765`, and `4`. Pass these as CLI options when invoking Waitress directly. |
+| `AMM_TRUST_PROXY` | Off by default. Set to `1` for the launcher to accept the client IP from one proxy at 127.0.0.1. |
 | `AMM_HTTPS` | Set to `1` on an HTTPS deployment to mark the session cookie Secure. |
 
 | Check | Expected result |
 | --- | --- |
 | Service and database | `GET /api/health` returns HTTP 200 with `status` and `database` both `ok`. On 503, check the database service, credentials, and port. |
 | Assets and persistence | The homepage loads and `GET /api/scenes` returns six templates. Save, run, and export an experiment, then sign in again to verify persistence. |
-| Automated tests | In the project virtual environment, run `python -m pytest -q`. API tests use temporary SQLite databases. With dev dependencies and Chrome installed, point `AMM_QA_URL` at a separate test deployment and run `python tools/check_studio_ui.py` for account, versioning, export, and mobile-width checks. This writes test data. |
+| Automated tests | In the project virtual environment, run `python -m pytest -q`. API tests use temporary SQLite databases by default. Set `AMM_TEST_DATABASE_URL` to include PostgreSQL. The test role needs permission to create a temporary schema in the test database. Run frontend tests with `npm --prefix frontend test`. With dev dependencies and Chrome installed, point `AMM_QA_URL` at a separate test deployment and run `python tools/check_studio_ui.py` for account, versioning, export, and mobile-width checks. This writes test data. |
 
 - **Operations** · Inspect the service with `sudo systemctl status amm-studio` and its logs with `sudo journalctl -u amm-studio -n 100`. After replacing the release, restart the service and verify the public homepage and health endpoint.
 - **Backups and upgrades** · Back up PostgreSQL with `pg_dump -Fc` and rehearse `pg_restore` into a separate empty database. Verify historical runs after recovery. The app creates missing tables on the first business API request; changes to existing schemas require a migration. Keep matching frontend and backend releases together.
-- **Capacity and rate limits** · Authentication attempts are limited per account and peer address within each process. Users behind a reverse proxy may share an IP quota. Before increasing traffic, test worker concurrency, database connection capacity, and disk growth from historical snapshots.
+- **Capacity and rate limits** · Each process allows 30 authentication attempts per IP per minute and 8 for the same account from that IP. The Caddy configuration above uses the client IP. Clients sharing a NAT address still share its quota. Before increasing traffic, test worker concurrency, database connection capacity, and disk growth from historical snapshots.

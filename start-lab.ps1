@@ -21,5 +21,9 @@ if ($listenPort -lt 1 -or $listenPort -gt 65535 -or $workerThreads -lt 1) {
     throw 'Invalid AMM_PORT or AMM_THREADS'
 }
 Write-Host ('Starting AMM Studio on {0}:{1}' -f $listenHost, $listenPort)
-& '.\.venv\Scripts\python.exe' -m waitress "--host=$listenHost" "--port=$listenPort" "--threads=$workerThreads" --call src.api:create_app
+$proxyArgs = @()
+if ($env:AMM_TRUST_PROXY -eq '1') {
+    $proxyArgs = @('--trusted-proxy=127.0.0.1', '--trusted-proxy-headers=x-forwarded-for')
+}
+& '.\.venv\Scripts\python.exe' -m waitress "--host=$listenHost" "--port=$listenPort" "--threads=$workerThreads" @proxyArgs --call src.api:create_app
 exit $LASTEXITCODE

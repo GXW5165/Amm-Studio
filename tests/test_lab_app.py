@@ -205,3 +205,54 @@ def test_builtin_scene_runs_with_its_own_parameters(tmp_path, scene):
         assert run["summary"]["swap_events"] == 4
         assert run["summary"]["liquidity_events"] == run["summary"]["arbitrage_events"] == 2
         assert "protocol" in run["summary"]["user_pnl"]
+
+@pytest.mark.parametrize("trust", [None, "0", "1"])
+def test_forwarded_ip_bucket(tmp_path, monkeypatch, trust):
+    if trust is None:
+        monkeypatch.delenv("AMM_TRUST_PROXY", raising=False)
+    else:
+        monkeypatch.setenv("AMM_TRUST_PROXY", trust)
+    client = create_app(tmp_path / "proxy.db").test_client()
+
+    def login(index, ip):
+        return client.post("/api/auth/login", json={"name": f"user{index}", "password": "test-password"},
+                           headers={"X-Forwarded-For": f"192.0.2.{index}, {ip}"}).status_code
+
+    for index in range(30):
+        assert login(index, "192.0.2.101") == 401
+    assert login(30, "192.0.2.101") == 429
+    assert login(31, "192.0.2.102") == (401 if trust == "1" else 429)
+
+
+def test_account_limit_isolated_by_peer(tmp_path):
+    client = create_app(tmp_path / "peers.db").test_client()
+    credentials = {"name": "alice", "password": "test-password"}
+    assert client.post("/api/auth/register", json=credentials).status_code == 200
+    peer = {"REMOTE_ADDR": "192.0.2.10"}
+    for _ in range(8):
+        assert client.post("/api/auth/login", json={**credentials, "password": "incorrect"},
+                           environ_overrides=peer).status_code == 401
+    assert client.post("/api/auth/login", json=credentials, environ_overrides=peer).status_code == 429
+    assert client.post("/api/auth/login", json=credentials).status_code == 200
+
+@pytest.mark.parametrize("kind", ["runs", "plans"])
+def test_list_pagination(tmp_path, kind):
+    from sqlalchemy import insert, select
+    from src.store import plans, runs, users
+
+    app = create_app(tmp_path / "page.db")
+    client = app.test_client()
+    client.post("/api/auth/register", json={"name": "reader", "password": "test-password"})
+    table, fields = ((runs, dict(created="today", result="{}", name="test")) if kind == "runs"
+                     else (plans, dict(title="test", spec="{}")))
+    with app.extensions["amm_engine"].begin() as db:
+        owner = db.execute(select(users.c.id)).scalar_one()
+        db.execute(insert(table), [dict(owner=owner, **fields) for _ in range(203)])
+    url = "/api/" + kind
+    first = client.get(url).json
+    assert [r["id"] for r in first] == list(range(203, 153, -1))
+    assert len(client.get(url + "?limit=201").json) == 200
+    assert [r["id"] for r in client.get(url + "?limit=2&before_id=154").json] == [153, 152]
+    assert client.get(url + "?before_id=1").json == []
+    for query in ("limit=no", "limit=0", "before_id=-1", "before_id=bad"):
+        assert client.get(url + "?" + query).status_code == 400

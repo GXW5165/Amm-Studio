@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { ref, watch, nextTick, onMounted, onBeforeUnmount } from "vue";
-import { api, type Scene, type Spec, type Entry, type Run, type Plan } from "./lab";
+import { type Ref, ref, watch, nextTick, onMounted, onBeforeUnmount } from "vue";
+import { api, PAGE_SIZE, splitPage, type Scene, type Spec, type Entry, type Run, type Plan } from "./lab";
 import { useNotice } from "./composables/useNotice";
 import { useAuth } from "./composables/useAuth";
 import AuthDialog from "./components/AuthDialog.vue";
@@ -52,9 +52,21 @@ function scene(key: string) {
   };
   parent.value = null;
 }
-async function refresh() {
-  [plans.value, runs.value] = await Promise.all([api<Plan[]>("plans"), api<Entry[]>("runs")]);
+const morePlans = ref(false), moreRuns = ref(false);
+async function loadPage<T extends { id: number }>(
+  path: string, rows: Ref<T[]>, more: Ref<boolean>, append = false,
+) {
+  const cursor = append ? rows.value.at(-1)?.id : undefined;
+  const page = await api<T[]>(path + "?limit=" + (PAGE_SIZE + 1) + (cursor ? "&before_id=" + cursor : ""));
+  const next = splitPage(page);
+  rows.value = append ? [...rows.value, ...next.rows] : next.rows;
+  more.value = next.more;
 }
+async function refresh() {
+  await Promise.all([loadPage("plans", plans, morePlans), loadPage("runs", runs, moreRuns)]);
+}
+function morePlanRows() { return task(() => loadPage("plans", plans, morePlans, true)); }
+function moreRunRows() { return task(() => loadPage("runs", runs, moreRuns, true)); }
 async function task(fn: () => Promise<void>, operation = "") {
   if (busy.value) return;
   busy.value = true;
@@ -151,10 +163,10 @@ onMounted(() =>
       :authorized="authorized" :results="results" :notify="notify" :refresh="refresh"
       :task="task" :busy="busy" :pending="pending" />
     <PlansLibrary v-if="tab === '方案库'" :plans="plans" :busy="busy" :account="account"
-      @edit="editPlan" @run="runPlan" @empty-action="emptyAction" />
+      :more="morePlans" @more="morePlanRows" @edit="editPlan" @run="runPlan" @empty-action="emptyAction" />
     <ResultsAnalysis :visible="tab === '结果分析'" :account="account" :runs="runs" :active="active"
       :other="other" :current="current" :baseline="baseline" :task="task" :results="results"
-      @reuse="reuse" @empty-action="emptyAction" />
+      :more="moreRuns" :busy="busy" @more="moreRunRows" @reuse="reuse" @empty-action="emptyAction" />
   </main>
   <AuthDialog :session="session" :busy="busy" :task="task" />
 </template>

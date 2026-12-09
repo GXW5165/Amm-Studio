@@ -86,15 +86,17 @@ def summarize_user_pnl(
         final_wallet_value = portfolio_value_in_y(current_user, price_y_per_x)
         lp_value = lp_position_value_in_y(pool, current_user, price_y_per_x)
         final_total_value = final_wallet_value + lp_value
-        # 手续费实际沉淀在池子储备里，这里按当前 LP 份额比例给出可解释的收益估算。
+        # 手续费实际沉淀在池子储备里，这里按期末份额粗估；此展示值不参与下方拆分。
         lp_share_ratio = current_user.lp_shares / pool.total_lp_shares if pool.total_lp_shares > 0 else 0.0
         fee_gain_estimate = total_fees_in_y * lp_share_ratio
         # ── 拆分 PnL 明细 ──
         fee_income_val = (user_fee_income or {}).get(user_id, 0.0)
         il_loss_val = (user_il_loss or {}).get(user_id, None)
-        # position_pnl = LP 仓位总盈亏 - 手续费收入 + 无常损失（加回来是因为 IL 已包含在 LP 仓位变动中）
+        # 输入的 IL 是损失金额，拆分表以负数表示损失贡献；手续费收入按事件份额计算。
+        il_contribution = -(il_loss_val or 0.0)
+        # 两端均按期末价格估值。仓位变动含净增减流动性，剩余项扣除上述两项贡献。
         total_lp_pnl = final_total_value - initial_value - (final_wallet_value - initial_wallet_at_final_price)
-        position_pnl = total_lp_pnl - fee_income_val + (il_loss_val if il_loss_val is not None else 0.0)
+        position_pnl = total_lp_pnl - fee_income_val - il_contribution
 
         summary[user_id] = UserPnL(
             user_id=user_id,
@@ -110,6 +112,6 @@ def summarize_user_pnl(
             fee_gain_estimate_in_y=fee_gain_estimate,
             position_pnl_in_y=position_pnl,
             fee_net_income_in_y=fee_income_val,
-            il_loss_in_y=il_loss_val if il_loss_val is not None else 0.0,
+            il_loss_in_y=il_contribution,
         )
     return summary

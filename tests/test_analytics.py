@@ -1,3 +1,7 @@
+from pathlib import Path
+
+import pytest
+
 from src.analytics.impermanent_loss import impermanent_loss_amount_in_y, impermanent_loss_pct
 from src.analytics.lp_metrics import compute_fee_income_per_user
 from src.analytics.pnl import summarize_user_pnl
@@ -132,3 +136,24 @@ def test_summarize_user_pnl_falls_back_when_initial_price_is_undefined() -> None
     )
 
     assert summary["alice"].initial_value_at_initial_price_in_y == 10.0
+
+def test_lp_signed_components_reconcile_after_liquidity_rotation():
+    from src.application.config import load_config
+    from src.application.initialization import assign_initial_lp_owner
+    from src.simulator.engine import SimulatorEngine
+
+    cfg = load_config(Path(__file__).resolve().parents[1] / "configs/liquidity_rotation_deep_pool.yaml")
+    pool = Pool(cfg.initial_reserve_x, cfg.initial_reserve_y, cfg.fee_rate)
+    users = assign_initial_lp_owner(cfg.users, pool, cfg.initial_lp_owner)
+    result = SimulatorEngine(pool, users).run(cfg.build_events())
+    price = result.pool.spot_price
+    rows = result.summary.user_pnl
+    assert any(row.fee_net_income_in_y > 0 and row.il_loss_in_y < -1e-9 for row in rows.values())
+
+    def claim(pool, user):
+        return user.lp_shares / pool.total_lp_shares * (pool.reserve_x * price + pool.reserve_y)
+
+    for uid, row in rows.items():
+        expected = claim(result.pool, result.users[uid]) - claim(result.initial_pool, result.initial_users[uid])
+        assert row.position_pnl_in_y + row.fee_net_income_in_y + row.il_loss_in_y == pytest.approx(
+            expected, abs=1e-9, rel=0)

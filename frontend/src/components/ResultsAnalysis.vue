@@ -2,10 +2,10 @@
 import { computed, ref, toRefs } from "vue";
 import LabChart from "./LabChart.vue";
 import { fmt, labels, timeUnits, type Entry, type Run, type Task } from "../lab";
-const props = defineProps<{ visible: boolean; account: string; runs: Entry[]; active?: Run; other?: Run;
+const props = defineProps<{ visible: boolean; account: string; runs: Entry[]; more: boolean; busy: boolean; active?: Run; other?: Run;
   current: number; baseline: number; task: Task; results: (id: number, comparison?: number) => Promise<void> }>();
 const { active, other, current } = toRefs(props);
-const emit = defineEmits<{ reuse: [run: Run]; emptyAction: [] }>();
+const emit = defineEmits<{ reuse: [run: Run]; more: []; emptyAction: [] }>();
 function printReport() {
   window.print();
 }
@@ -117,6 +117,7 @@ function csv() {
       </div>
       <template v-else><p>{{ account ? "运行一次实验后，可在这里查看结果。" : "登录后可以查看已运行的实验。" }}</p>
       <button class="empty-action" @click="emit('emptyAction')">{{ account ? "去设计实验" : "登录查看结果" }}</button></template>
+      <button v-if="more" :disabled="busy" @click="emit('more')">加载更多实验</button>
     </article>
     <template v-if="active"
       ><article>

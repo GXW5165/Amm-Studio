@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
 import LabChart from "./LabChart.vue";
-import { api, fmt, labels, timeUnits, type Spec, type Scene, type TimeUnit, type EventRow, type Task } from "../lab";
+import { api, fmt, parseSweepValues, labels, timeUnits, type Spec, type Scene, type TimeUnit, type EventRow, type Task } from "../lab";
 const { scenes, scene, authorized, results, notify, refresh } = defineProps<{
   visible: boolean; scenes: Record<string, Scene>; scene: (key: string) => void;
   authorized: (fn: () => Promise<void>, label: string) => boolean;
@@ -18,11 +18,7 @@ const sweepField = ref("depth"),
   sweepValues = ref("1, 2");
 async function sweep() {
   if (!authorized(sweep, "批量运行")) return;
-  const entries = sweepValues.value.split(/[,，]/).map(value => value.trim());
-  if (entries.some(value => !value || !Number.isFinite(Number(value)))) {
-    throw Error("每个取值都须为数字，请检查逗号之间的内容。");
-  }
-  const values = entries.map(Number);
+  const values = parseSweepValues(sweepValues.value);
   const r = await api<{ ids: number[] }>("sweep", {
     field: sweepField.value,
     values,

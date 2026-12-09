@@ -84,7 +84,7 @@ cd Amm-Studio
 psql -U postgres -d postgres -f tools/setup_postgres.sql
 ```
 
-**前端。** 在项目根目录构建，Windows PowerShell 可将 `npm` 写为 `npm.cmd`。构建完成后应有 `frontend/dist/index.html`。
+**前端。** 仓库不包含 `frontend/dist/`，部署前必须执行 `npm --prefix frontend run build`。  在项目根目录构建，Windows PowerShell 可将 `npm` 写为 `npm.cmd`。构建完成后应有 `frontend/dist/index.html`。
 
 ```sh
 npm --prefix frontend ci
@@ -107,9 +107,11 @@ Get-Credential -UserName amm_app -Message 'PostgreSQL password' |
 
 在浏览器打开 <http://127.0.0.1:8765/>，按 Ctrl+C 停止服务。此后可双击启动器。修改 Vue 时另开终端运行 `npm.cmd --prefix frontend run dev`；开发站点默认使用 5173 端口，API 代理至 8765。
 
+Linux/macOS 本地启动时，设置 `PGPASSWORD` 或 `AMM_DATABASE_URL` 并运行 `sh start-lab.sh`。
+
 ### Linux 云服务器与 HTTPS
 
-以下为单台 Ubuntu 主机的部署示例。将 `src/`、`configs/`、`requirements.txt` 和构建后的 `frontend/dist/` 放在 `/opt/amm-studio/` 下，保持目录结构。先完成数据库初始化，在服务器上创建虚拟环境并安装运行依赖。
+以下为单台 Ubuntu 主机的部署示例。将 `start-lab.sh`、`src/`、`configs/`、`requirements.txt` 和构建后的 `frontend/dist/` 放在 `/opt/amm-studio/` 下，保持目录结构。先完成数据库初始化，在服务器上创建虚拟环境并安装运行依赖。
 
 ```sh
 cd /opt/amm-studio
@@ -117,7 +119,7 @@ python3 -m venv .venv
 .venv/bin/python -m pip install -r requirements.txt
 ```
 
-**① 后台服务。** 创建无登录权限的系统用户 `amm-studio`，赋予其读取发布目录和执行解释器的权限。在仅 root 可读的 `/etc/amm-studio.env`（权限 600）中设置 `PGPASSWORD` 为应用角色密码，并设置 `AMM_HTTPS=1`。将下列内容保存为 `/etc/systemd/system/amm-studio.service`。
+**① 后台服务。** 创建无登录权限的系统用户 `amm-studio`，赋予其读取发布目录和执行解释器的权限。在仅 root 可读的 `/etc/amm-studio.env`（权限 600）中设置 `PGPASSWORD` 为应用角色密码，并设置 `AMM_HTTPS=1`。 使用同机 Caddy 时，在此文件中另起一行写入 `AMM_TRUST_PROXY=1`。直连部署保持默认关闭。将下列内容保存为 `/etc/systemd/system/amm-studio.service`。
 
 ```ini
 [Unit]
@@ -129,7 +131,7 @@ Wants=postgresql.service
 User=amm-studio
 WorkingDirectory=/opt/amm-studio
 EnvironmentFile=/etc/amm-studio.env
-ExecStart=/opt/amm-studio/.venv/bin/python -m waitress --host=127.0.0.1 --port=8765 --threads=4 --call src.api:create_app
+ExecStart=/bin/sh /opt/amm-studio/start-lab.sh
 Restart=on-failure
 
 [Install]
@@ -164,14 +166,15 @@ curl -fsS https://amm.example.com/api/health
 | `AMM_DATABASE_URL` | 自定义 SQLAlchemy 连接地址，驱动为 `postgresql+psycopg`。默认连接本机 `amm_lab`。 |
 | `PGPASSWORD`、`PGPORT` | 默认连接使用 `amm_app`、端口 5432。Windows 启动器也可读取上述 DPAPI 凭据。 |
 | `AMM_HOST`、`AMM_PORT`、`AMM_THREADS` | Windows 启动器默认取 `127.0.0.1`、`8765`、`4`。直接运行 Waitress 时用命令行指定。 |
+| `AMM_TRUST_PROXY` | 默认关闭。设为 `1` 后，启动脚本接受来自 127.0.0.1 的一层代理传递的客户端 IP。 |
 | `AMM_HTTPS` | HTTPS 部署设为 `1`，使会话 Cookie 带 Secure 属性。 |
 
 | 验收项 | 成功的表现 |
 | --- | --- |
 | 服务与数据库 | `GET /api/health` 返回 HTTP 200，`status`、`database` 均为 `ok`。503 时核对数据库服务、凭据和端口。 |
 | 静态页面与业务数据 | 首页加载，`GET /api/scenes` 返回六个模板。用测试账号保存方案、运行并导出，重新登录后可查到记录。 |
-| 自动化测试 | 在项目虚拟环境执行 `python -m pytest -q`；API 测试使用临时 SQLite。安装开发依赖和 Chrome 后，可设置 `AMM_QA_URL` 指向独立测试服务，执行 `python tools/check_studio_ui.py`，覆盖注册、版本、导出和手机宽度布局。该脚本会写入测试数据。 |
+| 自动化测试 | 在项目虚拟环境执行 `python -m pytest -q`；API 测试默认使用临时 SQLite。设置 `AMM_TEST_DATABASE_URL` 后还会测试 PostgreSQL，测试账号需能在测试库中创建临时 schema。前端单测运行 `npm --prefix frontend test`。安装开发依赖和 Chrome 后，可设置 `AMM_QA_URL` 指向独立测试服务，执行 `python tools/check_studio_ui.py`，覆盖注册、版本、导出和手机宽度布局。该脚本会写入测试数据。 |
 
 - **服务管理** · 用 `sudo systemctl status amm-studio` 查看状态，`sudo journalctl -u amm-studio -n 100` 查看日志。更新发布包后重启服务，再验证 HTTPS 首页及健康接口。
 - **备份与升级** · 用 `pg_dump -Fc` 备份 PostgreSQL，使用 `pg_restore` 在独立空库中演练恢复，再核对历史运行。应用首次处理业务请求时创建缺少的表；已有表的结构变更需另行迁移。升级时保留配套的前后端版本。
-- **容量与限流** · 单进程内按账号和连接对端限制认证尝试，反向代理后的用户可能共享 IP 配额。扩大开放范围前，应按实际并发验证线程数、数据库连接预算和历史快照的磁盘增长。
+- **容量与限流** · 单进程内每分钟允许每个 IP 尝试认证 30 次，同一 IP 对同一账号最多 8 次。经上述 Caddy 配置访问时按客户端 IP 计数，共用 NAT 出口的用户仍共享该 IP 的配额。扩大开放范围前，应按实际并发验证线程数、数据库连接预算和历史快照的磁盘增长。

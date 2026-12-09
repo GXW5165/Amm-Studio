@@ -18,6 +18,7 @@ from pathlib import Path
 
 from flask import Flask, abort, g, jsonify, send_file, send_from_directory, request
 from werkzeug.exceptions import HTTPException, TooManyRequests
+from werkzeug.middleware.proxy_fix import ProxyFix
 from werkzeug.security import check_password_hash, generate_password_hash
 
 from src.application.validation import validate_simulation_input
@@ -39,7 +40,7 @@ SCENES = {
 
 
 class AuthRateLimiter:
-    """One sliding window per peer and per account, shared by Waitress threads."""
+    """按来源 IP 及该 IP 下的账号分别限流，Waitress 线程共享滑动窗口。"""
 
     def __init__(self, window=60, ip_limit=30, name_limit=8):
         self.window = window
@@ -49,7 +50,7 @@ class AuthRateLimiter:
         self.lock = Lock()
 
     def check(self, ip, name):
-        keys = ((("ip", ip), self.ip_limit), (("name", name.casefold()), self.name_limit))
+        keys = ((("ip", ip), self.ip_limit), (("name", ip, name.casefold()), self.name_limit))
         with self.lock:
             now = time.monotonic()
             cutoff = now - self.window
@@ -71,6 +72,8 @@ class AuthRateLimiter:
 
 def create_app(database=None):
     app = Flask(__name__, static_folder=None)
+    if os.getenv("AMM_TRUST_PROXY") == "1":
+        app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=0)
     app.config["MAX_CONTENT_LENGTH"] = 524288
     engine = database_engine(database, initialize=False)
     schema_lock = Lock()
@@ -229,10 +232,22 @@ def create_app(database=None):
     def account():
         return jsonify(name=g.user["name"] if g.user else None)
 
+    def list_page(table, *columns):
+        query = select(*columns).where(table.c.owner == owner())
+        limit = request.args.get("limit", type=int) if "limit" in request.args else 50
+        if limit is None or limit < 1:
+            abort(400, "limit 须为正整数")
+        if "before_id" in request.args:
+            cursor = request.args.get("before_id", type=int)
+            if cursor is None or not 1 <= cursor <= 2**63 - 1:
+                abort(400, "before_id 须为有效的正整数编号")
+            query = query.where(table.c.id < cursor)
+        rows = g.db.execute(query.order_by(table.c.id.desc()).limit(min(limit, 200))).mappings()
+        return jsonify([dict(row) for row in rows])
+
     @app.get("/api/runs")
     def history():
-        rows = g.db.execute(select(runs.c.id, runs.c.name, runs.c.created).where(runs.c.owner == owner()).order_by(runs.c.id.desc())).mappings()
-        return jsonify([dict(row) for row in rows])
+        return list_page(runs, runs.c.id, runs.c.name, runs.c.created)
 
     @app.get("/api/runs/<int:run_id>")
     def detail(run_id):
@@ -331,9 +346,7 @@ def create_app(database=None):
 
     @app.get("/api/plans")
     def plan_list():
-        rows = g.db.execute(select(plans.c.id, plans.c.title, plans.c.parent)
-                            .where(plans.c.owner == owner()).order_by(plans.c.id.desc())).mappings()
-        return jsonify([dict(r) for r in rows])
+        return list_page(plans, plans.c.id, plans.c.title, plans.c.parent)
 
     @app.get("/api/plans/<int:plan_id>")
     def plan_detail(plan_id):

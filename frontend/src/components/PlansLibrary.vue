@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { Plan } from "../lab";
-defineProps<{ plans: Plan[]; busy: boolean; account: string }>();
-const emit = defineEmits<{ edit: [id: number]; run: [id: number]; emptyAction: [] }>();
+defineProps<{ plans: Plan[]; more: boolean; busy: boolean; account: string }>();
+const emit = defineEmits<{ edit: [id: number]; run: [id: number]; more: []; emptyAction: [] }>();
 </script>
 <template>
   <section>
@@ -36,6 +36,7 @@ const emit = defineEmits<{ edit: [id: number]; run: [id: number]; emptyAction: [
           </button>
         </div>
       </div>
+      <button v-if="more" :disabled="busy" @click="emit('more')">加载更多方案</button>
     </article>
   </section>
 </template>

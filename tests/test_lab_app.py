@@ -5,6 +5,22 @@ import pytest
 from src.api import create_app
 
 
+def test_invalid_identifiers_and_boolean_amounts(tmp_path):
+    client = create_app(tmp_path / "lab.db").test_client()
+    assert client.post("/api/auth/register", json={"name": "qa", "password": "test-password"}).status_code == 200
+    huge = 2**63
+    for path in (f"plans/{huge}", f"runs/{huge}", f"runs/{huge}/excel"):
+        assert client.get("/api/" + path).status_code == 400
+    assert client.post("/api/runs", json={"plan_id": huge}).status_code == 400
+    assert client.post("/api/plans", json={"scene": "default", "parent": huge}).status_code == 400
+    scene = client.get("/api/scenes").json["default"]
+    event = scene["events"][0]
+    for overrides in ({"reserve_x": True}, {"events": [{**event, "amount_in": True}]},
+                      {"events": [{**event, "timestamp": False}]}):
+        assert client.post("/api/runs", json={"scene": "default", **overrides}).status_code == 400
+    assert client.get("/api/runs").json == []
+
+
 def test_lab_history_and_ownership(tmp_path):
     path = tmp_path / "lab.db"
     app = create_app(path)
@@ -52,6 +68,9 @@ def test_version_isolation_and_atomic_sweep(tmp_path):
     assert a.get(f"/api/runs/{run}/excel").data.startswith(b"PK")
     prices = a.post("/api/price-events", json={"csv": "timestamp,price_y_per_x\n0,1\n1,1.2"}).json
     assert prices["events"][0]["direction"] == "y_to_x"
+    exact = a.post("/api/price-events", json={"trigger_pct": 0.07, "csv": "timestamp,price_y_per_x\n0,1\n1,1.0007"})
+    assert exact.status_code == 200
+    assert len(exact.json["events"]) == 1
     oversized_field = "1" * (csv.field_size_limit() + 1)
     malformed = a.post("/api/price-events", json={"csv": "timestamp,price_y_per_x\n0," + oversized_field})
     assert malformed.status_code == 400

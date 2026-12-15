@@ -114,6 +114,8 @@ def validate_events(events: list[dict[str, Any]], users: dict[str, User] | None 
             result.add(f"{prefix}: user {user_id} is not defined")
 
         try:
+            if isinstance(event.get("timestamp"), bool):
+                raise ValueError
             timestamp = float(event.get("timestamp", index))
             if not isfinite(timestamp):
                 result.add(f"{prefix}: timestamp must be finite")
@@ -172,6 +174,8 @@ def validate_simulation_input(
 def _require_positive_number(result: ValidationResult, event: dict[str, Any], key: str, prefix: str) -> None:
     """校验某个事件字段存在且为正数。"""
     try:
+        if isinstance(event.get(key), bool):
+            raise ValueError
         value = float(event.get(key, 0.0))
     except (TypeError, ValueError):
         result.add(f"{prefix}: {key} must be numeric")

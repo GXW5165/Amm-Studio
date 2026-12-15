@@ -103,7 +103,7 @@ async function applyPrices(file: File) {
   if (file.size > 400000) throw Error("CSV 须小于 400 KB");
   const r = await api<{ events: EventRow[] }>("price-events", { csv: await file.text(), trigger_pct: triggerPct.value, max_trade: maxTrade.value });
   spec.value.events = r.events;
-  spec.value.actors.backtester = { balance_x: 10000, balance_y: 10000 };
+  spec.value.actors.backtester ??= { balance_x: 10000, balance_y: 10000 };
   notify("已根据价格变化生成 " + r.events.length + " 笔交易");
   editor.value = "事件";
 }

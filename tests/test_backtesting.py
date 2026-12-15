@@ -14,6 +14,12 @@ from src.application.backtesting import (
 )
 
 
+@pytest.mark.parametrize("price, direction", [(1.111, "y_to_x"), (1.089, "x_to_y"), (1.11099, None)])
+def test_decimal_threshold(price, direction):
+    events = generate_backtest_events([PriceData(0, 1.1), PriceData(1, price)])
+    assert [e["direction"] for e in events] == ([direction] if direction else [])
+
+
 class TestPriceData:
     """测试 PriceData 数据类。"""
 

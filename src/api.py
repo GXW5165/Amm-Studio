@@ -10,6 +10,7 @@ import os
 import secrets
 import time
 from datetime import datetime, timezone
+from decimal import Decimal
 from sqlalchemy import delete, insert, select, text
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from src.store import database_engine, metadata, plans, runs, sessions, users as accounts
@@ -232,6 +233,10 @@ def create_app(database=None):
     def account():
         return jsonify(name=g.user["name"] if g.user else None)
 
+    def validate_id(value):
+        if type(value) is not int or not 1 <= value <= 2**63 - 1:
+            abort(400, "编号须为有效的正整数")
+
     def list_page(table, *columns):
         query = select(*columns).where(table.c.owner == owner())
         limit = request.args.get("limit", type=int) if "limit" in request.args else 50
@@ -239,8 +244,7 @@ def create_app(database=None):
             abort(400, "limit 须为正整数")
         if "before_id" in request.args:
             cursor = request.args.get("before_id", type=int)
-            if cursor is None or not 1 <= cursor <= 2**63 - 1:
-                abort(400, "before_id 须为有效的正整数编号")
+            validate_id(cursor)
             query = query.where(table.c.id < cursor)
         rows = g.db.execute(query.order_by(table.c.id.desc()).limit(min(limit, 200))).mappings()
         return jsonify([dict(row) for row in rows])
@@ -251,6 +255,7 @@ def create_app(database=None):
 
     @app.get("/api/runs/<int:run_id>")
     def detail(run_id):
+        validate_id(run_id)
         row = g.db.execute(select(runs.c.result).where(runs.c.id == run_id, runs.c.owner == owner())).mappings().first()
         if row is None:
             abort(404, "找不到实验")
@@ -283,12 +288,18 @@ def create_app(database=None):
             if not 2 <= len(prices) <= 500 or any(not math.isfinite(p.timestamp) or p.timestamp < 0
                     or not math.isfinite(p.price_y_per_x) for p in prices):
                 raise ValueError("请输入 2 至 500 条有效价格记录")
-            events = generate_backtest_events(prices, volatility_threshold=trigger / 100, max_trade_size=maximum)
+            threshold = Decimal(str(trigger)) / 100
+            events = generate_backtest_events(prices, volatility_threshold=threshold, max_trade_size=maximum)
             if not events:
                 raise ValueError("没有价格变动达到设定的触发阈值")
         except (ValueError, TypeError, ArithmeticError) as error:
             abort(400, str(error))
         return jsonify(events=events)
+
+    def quantity(value):
+        if isinstance(value, bool):
+            raise ValueError("数量不能为布尔值")
+        return float(value)
 
     def configuration(data):
         scene = data.get("scene")
@@ -318,16 +329,16 @@ def create_app(database=None):
             for name, wallet in actors.items():
                 if not name.strip() or len(name)>40 or not isinstance(wallet, dict):
                     raise ValueError("参与者格式错误")
-                cfg.users[name] = User(name, float(wallet["balance_x"]), float(wallet["balance_y"]),
-                                       float(wallet.get("lp_shares",0)))
-            cfg.initial_reserve_x = float(data.get("reserve_x", cfg.initial_reserve_x))
-            cfg.initial_reserve_y = float(data.get("reserve_y", cfg.initial_reserve_y))
+                cfg.users[name] = User(name, quantity(wallet["balance_x"]), quantity(wallet["balance_y"]),
+                                       quantity(wallet.get("lp_shares",0)))
+            cfg.initial_reserve_x = quantity(data.get("reserve_x", cfg.initial_reserve_x))
+            cfg.initial_reserve_y = quantity(data.get("reserve_y", cfg.initial_reserve_y))
             if not all(0 < v <= 1e12 for v in (cfg.initial_reserve_x,cfg.initial_reserve_y)):
                 raise ValueError("初始储备须在 0 至一万亿之间")
             cfg.events = [dict(event) for event in events]
             for event in cfg.events:
                 if event.get("event_type") == "swap":
-                    event["amount_in"] = float(event["amount_in"]) * params["order_scale"]
+                    event["amount_in"] = quantity(event["amount_in"]) * params["order_scale"]
             validate_simulation_input(initial_reserve_x=cfg.initial_reserve_x*params["depth"],
                 initial_reserve_y=cfg.initial_reserve_y*params["depth"], fee_rate=params["fee_pct"]/100,
                 initial_lp_owner=cfg.initial_lp_owner,users=cfg.users, events=cfg.events).raise_for_errors()
@@ -339,6 +350,7 @@ def create_app(database=None):
         return cfg, spec, params
 
     def owned_plan(plan_id):
+        validate_id(plan_id)
         row = g.db.execute(select(plans).where(plans.c.owner == owner(), plans.c.id == plan_id)).mappings().first()
         if row is None:
             abort(404, "找不到方案版本")
@@ -358,8 +370,6 @@ def create_app(database=None):
         _, spec, _ = configuration(data)
         parent = data.get("parent")
         if parent is not None:
-            if type(parent) is not int:
-                abort(400, "版本编号错误")
             owned_plan(parent)
         row = g.db.execute(insert(plans).values(owner=user_id,parent=parent,title=spec["title"],
                            spec=json.dumps(spec,ensure_ascii=False)))
@@ -368,8 +378,6 @@ def create_app(database=None):
     def run_one(user_id, data):
         plan_id = data.get("plan_id")
         if plan_id is not None:
-            if type(plan_id) is not int:
-                abort(400, "版本编号错误")
             data = json.loads(owned_plan(plan_id)["spec"])
         config, spec, params = configuration(data)
         try:
@@ -405,6 +413,7 @@ def create_app(database=None):
 
     @app.get("/api/runs/<int:run_id>/excel")
     def excel(run_id):
+        validate_id(run_id)
         row = g.db.execute(select(runs.c.result).where(runs.c.id == run_id, runs.c.owner == owner())).scalar_one_or_none()
         if row is None:
             abort(404, "找不到实验")

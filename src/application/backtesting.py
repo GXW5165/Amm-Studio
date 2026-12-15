@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import csv
 from dataclasses import dataclass
+from decimal import Decimal
 from io import StringIO
 from math import isfinite
 from pathlib import Path
@@ -82,7 +83,7 @@ def load_price_history(file_path: str | Path) -> list[PriceData]:
 def generate_backtest_events(
     price_data: list[PriceData],
     trader_id: str = "backtester",
-    volatility_threshold: float = 0.01,
+    volatility_threshold: float | Decimal = 0.01,
     max_trade_size: float = 100.0
 ) -> list[dict[str, Any]]:
     """根据价格变化生成回测交易事件。
@@ -105,23 +106,24 @@ def generate_backtest_events(
     if len(price_data) < 2:
         return events
 
+    threshold = Decimal(str(volatility_threshold))
     for i in range(1, len(price_data)):
         current_price = price_data[i].price_y_per_x
         prev_price = price_data[i-1].price_y_per_x
         timestamp = price_data[i].timestamp
 
-        price_change = abs(current_price - prev_price) / prev_price
-
-        if price_change >= volatility_threshold:
+        # 按 CSV 的十进制报价比较，避免 1.1 → 1.111 恰好上涨 1% 却漏单。
+        previous = Decimal(str(prev_price))
+        change = abs(Decimal(str(current_price)) - previous)
+        if change >= previous * threshold:
             # 根据价格变化方向决定交易方向
             if current_price > prev_price:
                 # 价格上涨，X相对低估，买入X
                 direction = "y_to_x"
-                amount_in = min(max_trade_size, max_trade_size * (current_price - prev_price) / prev_price)
             else:
                 # 价格下跌，X相对高估，卖出X
                 direction = "x_to_y"
-                amount_in = min(max_trade_size, max_trade_size * (prev_price - current_price) / prev_price)
+            amount_in = max_trade_size * float(min(1, change / previous))
 
             events.append({
                 "timestamp": timestamp,

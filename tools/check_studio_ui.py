@@ -45,6 +45,15 @@ with sync_playwright() as p:
     page.get_by_text("从行情 CSV 生成订单",exact=True).click()
     page.locator('input[type=file]').set_input_files(ROOT / "data/volatile_market.csv")
     expect(page.get_by_role("status")).to_contain_text("生成")
+    page.get_by_role("button",name="参与者",exact=True).click()
+    balance = page.locator(".wallet").filter(has_text="backtester").get_by_label("X 余额")
+    balance.fill("12345")
+    page.get_by_role("button",name="事件",exact=True).click()
+    with page.expect_response("**/api/price-events") as imported:
+        page.locator('input[type=file]').set_input_files(ROOT / "data/volatile_market.csv")
+    assert imported.value.ok
+    page.get_by_role("button",name="参与者",exact=True).click()
+    expect(balance).to_have_value("12345")
     page.get_by_role("button",name="运行实验").click()
     expect(page.get_by_role("heading",name="参与者收益")).to_be_visible()
     page.reload()
